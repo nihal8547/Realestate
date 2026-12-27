@@ -4,15 +4,18 @@ import PDFDocument from 'pdfkit';
 import { day, money } from '../billing/billing.js';
 import { one, type Queryable, type Row } from '../db/db.js';
 
-const font = (pkg: string, file: string) => fileURLToPath(new URL(`../../node_modules/@fontsource/${pkg}/files/${file}`, import.meta.url));
-const ARABIC = font('noto-naskh-arabic', 'noto-naskh-arabic-arabic-400-normal.woff2');
-const MALAYALAM = font('noto-sans-malayalam', 'noto-sans-malayalam-malayalam-400-normal.woff2');
+const font = (file: string) => fileURLToPath(new URL(`../../assets/fonts/${file}`, import.meta.url));
+const ARABIC = font('NotoNaskhArabic-Regular.ttf');
+const MALAYALAM = font('NotoSansMalayalam-Regular.ttf');
 const LEFT = 50, RIGHT = 545, INK = '#1d2536', MUTED = '#5a6478', LINE = '#d6dce7';
 
-/** The built-in PDF font has only Latin letters, so Arabic and Malayalam names get their own font. */
+/** The built-in PDF font has only Latin letters, so Arabic and Malayalam names get their own font, which also has Latin letters. */
 function pick(doc: PDFKit.PDFDocument, text: string, bold = false) {
   return doc.font(/[\u0600-\u06FF]/.test(text) ? ARABIC : /[\u0D00-\u0D7F]/.test(text) ? MALAYALAM : bold ? 'Helvetica-Bold' : 'Helvetica');
 }
+
+/** pdfkit shapes Arabic letters but places words left to right, so a run of Arabic words is reversed first. */
+const words = (text: string) => text.replace(/[\u0600-\u06FF]+(?: +[\u0600-\u06FF]+)*( ?)/g, (run, gap) => run.trim().split(/ +/).reverse().join(' ') + gap + gap);
 
 function build(draw: (doc: PDFKit.PDFDocument) => void, title: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -25,9 +28,9 @@ function build(draw: (doc: PDFKit.PDFDocument) => void, title: string): Promise<
 }
 
 function header(doc: PDFKit.PDFDocument, c: Row, title: string, no: string) {
-  pick(doc, c.name, true).fontSize(15).fillColor(INK).text(c.name, LEFT, 50, { width: 300 });
+  pick(doc, c.name, true).fontSize(15).fillColor(INK).text(words(c.name), LEFT, 50, { width: 300 });
   const under = [c.address, c.cr_number && `CR number: ${c.cr_number}`].filter(Boolean).join('\n');
-  if (under) pick(doc, under).fontSize(9).fillColor(MUTED).text(under, { width: 300 });
+  if (under) pick(doc, under).fontSize(9).fillColor(MUTED).text(words(under), { width: 300 });
   const bottom = doc.y;
   doc.font('Helvetica-Bold').fontSize(20).fillColor(INK).text(title, 350, 48, { width: RIGHT - 350, align: 'right' });
   doc.font('Helvetica').fontSize(10).fillColor(MUTED).text(no, 350, 74, { width: RIGHT - 350, align: 'right' });
@@ -41,7 +44,7 @@ function facts(doc: PDFKit.PDFDocument, items: [string, string][]) {
     const x = LEFT + (i % 2) * w;
     if (i % 2 === 0) y = rowBottom;
     doc.font('Helvetica').fontSize(8.5).fillColor(MUTED).text(label, x, y, { width: w - 16 });
-    pick(doc, value, true).fontSize(10.5).fillColor(INK).text(value, x, doc.y + 1, { width: w - 16 });
+    pick(doc, value, true).fontSize(10.5).fillColor(INK).text(words(value), x, doc.y + 1, { width: w - 16 });
     rowBottom = Math.max(rowBottom, doc.y + 12);
   });
   doc.y = rowBottom + 8;
@@ -50,7 +53,7 @@ function facts(doc: PDFKit.PDFDocument, items: [string, string][]) {
 function line(doc: PDFKit.PDFDocument, left: string, right: string, bold = false) {
   if (doc.y > 740) doc.addPage();
   const y = doc.y;
-  pick(doc, left, bold).fontSize(10).fillColor(INK).text(left, LEFT, y, { width: 350 });
+  pick(doc, left, bold).fontSize(10).fillColor(INK).text(words(left), LEFT, y, { width: 350 });
   const bottom = doc.y;
   doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').text(right, 400, y, { width: RIGHT - 400, align: 'right' });
   doc.y = Math.max(bottom, doc.y) + 6;
@@ -76,7 +79,7 @@ export async function invoicePdf(db: Queryable, companyId: number, id: number) {
       if (!text) continue;
       if (doc.y > 690) doc.addPage();
       doc.font('Helvetica-Bold').fontSize(10).fillColor(INK).text(label, LEFT, doc.y + 10);
-      pick(doc, text).fontSize(9.5).fillColor(MUTED).text(text, { width: RIGHT - LEFT });
+      pick(doc, text).fontSize(9.5).fillColor(MUTED).text(words(text), { width: RIGHT - LEFT });
     }
     const stamp = i.state === 'Void' ? 'VOID' : i.state === 'Approved' ? '' : 'NOT APPROVED';
     if (stamp) doc.save().rotate(-30, { origin: [300, 420] }).font('Helvetica-Bold').fontSize(54).fillColor('#b42323').opacity(0.18).text(stamp, 60, 390, { width: 480, align: 'center' }).restore();

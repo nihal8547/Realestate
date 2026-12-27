@@ -190,6 +190,19 @@ test('a receipt goes out only after the payment is approved', async () => {
   assert.deepEqual([s[messages[0].id], s[messages[1].id]], ['Queued', 'Failed']);
 });
 
+test('PDFs are made for Arabic and Malayalam names', async () => {
+  const receipt = (await ok('a', 'GET', '/api/r/payments?card=all')).rows.find((p) => p.status === 'Approved');
+  const { tenant_id, name } = (await db.query('SELECT t.id AS tenant_id, t.name FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN tenants t ON t.id = i.tenant_id WHERE p.id = $1', [receipt.id])).rows[0];
+  for (const other of ['محمد الكواري Trading', 'പ്രിയ നായർ (Priya)']) {
+    await db.query('UPDATE tenants SET name = $2 WHERE id = $1', [tenant_id, other]);
+    const pdf = await call('a', 'GET', `/api/documents/receipt/${receipt.id}`);
+    assert.equal(pdf.status, 200);
+    assert.equal(pdf.body.subarray(0, 5).toString(), '%PDF-');
+    assert.match(pdf.body.toString('latin1'), /\+Noto(Naskh|Sans)/);
+  }
+  await db.query('UPDATE tenants SET name = $2 WHERE id = $1', [tenant_id, name]);
+});
+
 test('voiding reverses the accounts and keeps the record', async () => {
   assert.match((await call('a', 'DELETE', `/api/r/invoices/${id.invoice}`)).body.message, /has a payment/);
   for (const p of (await ok('a', 'GET', '/api/r/payments')).rows) await ok('a', 'DELETE', `/api/r/payments/${p.id}`);
