@@ -46,7 +46,7 @@ function ListPage() {
     return () => clearTimeout(t);
   }, [text, go]);
 
-  const { start, dialog, note } = useTasks(meta, () => { setPicked([]); load(); loadMeta(); });
+  const { start, dialog, notice } = useTasks(meta, () => { setPicked([]); load(); loadMeta(); });
   if (problem && !list) return <Notice error>{problem}</Notice>;
   if (!meta || !list) return <p className="loading">Loading…</p>;
 
@@ -63,7 +63,7 @@ function ListPage() {
         {meta.canDelete && <button className="btn" onClick={() => router.push(trash ? `/${resource}` : `/${resource}?trash=1`)}>{trash ? 'Back to list' : 'Trash'}</button>}
         {meta.canCreate && !trash && <button className="btn primary" onClick={() => start({ kind: 'new' })}><Icon name="plus" />New {meta.one}</button>}
       </div></div>
-      {note && <Notice error={note.error}>{note.text}</Notice>}{problem && <Notice error>{problem}</Notice>}
+      {notice}{problem && <Notice error>{problem}</Notice>}
       {!trash && <div className="cards">{list.cards.map((c) => {
         const on = (params.get('card') ?? 'all') === c.key;
         return <button key={c.key} aria-pressed={on} onClick={() => go({ card: c.key === 'all' ? '' : c.key })}><span>{c.label}</span><strong>{c.sum === null ? c.count : `${me.currency} ${money(c.sum)}`}</strong><span className="sub">{c.sum === null ? c.note ?? '' : `${c.count} ${c.count === 1 ? 'record' : 'records'}`}</span></button>;

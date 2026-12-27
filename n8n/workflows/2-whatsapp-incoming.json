@@ -278,7 +278,8 @@
     "executionOrder": "v1",
     "timezone": "Asia/Qatar",
     "saveDataSuccessExecution": "none",
-    "saveDataErrorExecution": "all"
+    "saveDataErrorExecution": "all",
+    "errorWorkflow": "erpProblemAlert1"
   },
   "active": false
 }

@@ -1,7 +1,7 @@
 'use client';
 import Link from '@/components/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { api, type Me, type Row } from '@/lib/api';
 import { Icon } from './icon';
 
@@ -10,7 +10,7 @@ export const useMe = () => useContext(Context)!;
 
 const MENU: [string, [string, string][]][] = [
   ['', [['dashboard', 'Dashboard']]],
-  ['Property', [['properties', 'Properties'], ['units', 'Units'], ['owners', 'Owners']]],
+  ['Property', [['properties', 'Properties'], ['units', 'Units'], ['owners', 'Owners'], ['payouts', 'Owner payouts']]],
   ['Tenancy', [['tenants', 'Tenants'], ['leases', 'Leases'], ['installments', 'Rent schedule']]],
   ['CRM', [['enquiries', 'Enquiries'], ['follow-ups', 'Follow-ups']]],
   ['Billing', [['invoices', 'Invoices'], ['payments', 'Payments received']]],
@@ -42,7 +42,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   useEffect(() => { api<Me>('auth/me').then(setMe).catch((e) => setProblem(e.message)); }, []);
-  useEffect(() => { setMenu(false); }, [path]);
+  // The bell is brought up to date when a page opens, at most once a minute.
+  const checked = useRef(0);
+  useEffect(() => {
+    setMenu(false);
+    if (!checked.current) { checked.current = Date.now(); return; }
+    if (Date.now() - checked.current < 60_000 && !path.startsWith('/alerts')) return;
+    checked.current = Date.now();
+    api<Me>('auth/me').then(setMe).catch(() => {});
+  }, [path]);
   useEffect(() => { if (me && path === '/' && !me.pages.includes('dashboard')) router.replace(`/${me.pages[0]}`); }, [me, path, router]);
   if (!me) return <p className="loading">{problem || 'Loading…'}</p>;
   const current = path === '/' ? 'dashboard' : path.split('/')[1];
@@ -60,7 +68,8 @@ export function Shell({ children }: { children: ReactNode }) {
           <header className="top">
             <button className="btn icon menu" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="menu" size={18} /></button>
             <Search />
-            <span className="who"><strong>{me.company}</strong><span className="sub">{me.name}, {me.role}</span></span>
+            {me.alerts !== null && <Link className="bell" href="/alerts?card=open" aria-label={`Alerts, ${me.alerts} open`}><Icon name="follow-ups" size={20} />{me.alerts > 0 && <b>{me.alerts > 99 ? '99+' : me.alerts}</b>}</Link>}
+            <Link className="who" href="/account" title="Your account"><strong>{me.company}</strong><span className="sub">{me.name}, {me.role}</span></Link>
             <button className="btn" onClick={async () => { await api('auth/logout', 'POST'); window.location.href = '/login'; }}>Sign out</button>
           </header>
           <main>{children}</main>

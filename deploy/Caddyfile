@@ -3,7 +3,7 @@
 	servers {
 		timeouts {
 			read_header 10s
-			read_body 30s
+			read_body 2m # a photo on a slow phone line
 			idle 2m
 		}
 		# Cloudflare's own addresses, from https://www.cloudflare.com/ips/. Only they may tell us who the visitor is.
@@ -14,7 +14,12 @@
 
 {$DOMAIN} {
 	encode zstd gzip
-	request_body {
+	@files path_regexp ^/api/(r/[^/]+/[0-9]+/files|portal/(invoices/[0-9]+/slip|requests/[0-9]+/photo))$
+	@other not path_regexp ^/api/(r/[^/]+/[0-9]+/files|portal/(invoices/[0-9]+/slip|requests/[0-9]+/photo))$
+	request_body @files {
+		max_size 9MB
+	}
+	request_body @other {
 		max_size 1MB
 	}
 	header {

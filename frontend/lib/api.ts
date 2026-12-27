@@ -7,20 +7,24 @@ export interface Meta {
   fields: Field[]; sort: string; deleteText: string; canCreate: boolean; canEdit: boolean; canDelete: boolean; bulkActions: Action[];
 }
 export interface List { rows: Row[]; total: number; page: number; size: number; cards: { key: string; label: string; note?: string; count: number; sum: number | null }[] }
-export interface Me { name: string; role: string; company: string; currency: string; today: string; pages: string[] }
+export interface FileItem { id: number; name: string; kind: string; mime_type: string; size: number; uploaded_by: string | null; created_at: string }
+export interface Me { alerts: number | null; name: string; role: string; company: string; currency: string; today: string; pages: string[] }
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly errors: Record<string, string> = {}) { super(message); }
 }
 
+const OPEN = ['auth/login', 'portal/login']; // a wrong password is not an ended session
+/** A Blob is sent as it is; anything else goes as JSON. */
 export async function api<T = Row>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`/api/${path}`, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    res = await fetch(`/api/${path}`, { method, headers: body instanceof Blob ? { 'content-type': 'application/octet-stream' } : body ? { 'content-type': 'application/json' } : {}, body: body instanceof Blob ? body : body ? JSON.stringify(body) : undefined });
   } catch {
     throw new ApiError('No connection. Check your internet and try again.', 0);
   }
-  if (res.status === 401 && path !== 'auth/login') {
+  if (res.status === 401 && path.startsWith('portal/') && !OPEN.includes(path)) window.dispatchEvent(new Event('portal-signed-out'));
+  else if (res.status === 401 && !OPEN.includes(path)) {
     window.location.href = '/login';
     return new Promise(() => {}); // the page is leaving
   }

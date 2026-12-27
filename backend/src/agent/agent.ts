@@ -2,9 +2,12 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodTool } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import { company, sendInvoice, sendReceipt } from '../billing/billing.js';
-import { nextNo, one, pool, tx, type Row } from '../db/db.js';
+import { one, pool, tx, type Row } from '../db/db.js';
 import { MAINTENANCE_CATEGORIES } from '../resources/definitions.js';
+import { addRequest } from '../resources/requests.js';
+import { fileType, saveFile } from '../documents/files.js';
 import { queueMessage } from '../whatsapp/outbox.js';
+import { writeOffice } from '../whatsapp/templates.js';
 
 export interface Incoming { companyId: number; phone: string; name: string | null; tenant: Row | null; image: { mimeType: string; data: Buffer } | null }
 export interface Answer { text: string; documentMessages: number[] }
@@ -16,7 +19,7 @@ const json = (v: unknown) => JSON.stringify(v);
 
 export async function tellOffice(companyId: number, body: string, ref?: string, dedupe?: string) {
   const c = await company(pool, companyId);
-  await queueMessage(pool, { companyId, name: 'Office', phone: c.office_phone, type: 'Office alert', ref, body, dedupe });
+  await queueMessage(pool, { companyId, name: 'Office', phone: c.office_phone, type: 'Office alert', ref, dedupe, ...writeOffice(body) });
 }
 
 function officeTool(m: Incoming) {
@@ -98,14 +101,10 @@ function tenantTools(m: Incoming, tenant: Row, documents: number[]) {
         const unit = units.length === 1 ? units[0] : units.find((u) => u.unit.toLowerCase() === r.unit?.trim().toLowerCase());
         if (!unit && units.length > 1) return `Ask which unit has the problem: ${units.map((u) => u.unit).join(', ')}.`;
         const no = await tx(async (db) => {
-          const no = await nextNo(db, m.companyId, 'MR');
-          const row = await one(db, `INSERT INTO maintenance_requests (company_id, no, title, description, category, priority, unit_id, tenant_id, source) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'WhatsApp') RETURNING id`,
-            [m.companyId, no, r.title, r.details, r.category, r.priority, unit?.unit_id ?? null, id]);
-          if (m.image) await db.query('INSERT INTO files (company_id, maintenance_id, mime_type, data) VALUES ($1,$2,$3,$4)', [m.companyId, row!.id, m.image.mimeType, m.image.data]);
-          await db.query("INSERT INTO activity (company_id, resource, record_id, what) VALUES ($1, 'maintenance', $2, 'Added from WhatsApp')", [m.companyId, row!.id]);
-          return no;
+          const added = await addRequest(db, { companyId: m.companyId, tenant: { id, name: tenant.name }, unitId: unit?.unit_id ?? null, title: r.title, details: r.details, category: r.category, priority: r.priority, source: 'WhatsApp' });
+          if (m.image && fileType(m.image.data)) await saveFile(db, { companyId: m.companyId, resource: 'maintenance', recordId: added.id, kind: 'Photo', by: 'Tenant, WhatsApp', data: m.image.data, imagesOnly: true });
+          return added.no;
         });
-        await tellOffice(m.companyId, `New maintenance request ${no}, priority ${r.priority}\n${r.title}${unit ? `, unit ${unit.unit}` : ''}, ${tenant.name}`, no);
         return `Added as ${no}.`;
       },
     }),

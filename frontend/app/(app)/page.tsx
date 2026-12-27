@@ -6,9 +6,13 @@ import { Chip, Notice } from '@/components/ui';
 import { api, date, money, type Row } from '@/lib/api';
 
 const monthName = (m: string, style: 'short' | 'long' = 'short') => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: style, timeZone: 'UTC' });
+const lastDay = (m: string) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)), 0)).toISOString().slice(0, 10);
+/** The last 24 months, newest first. */
+const lastMonths = (today: string, picked: string) => [...new Set([...Array.from({ length: 24 }, (_, i) => new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 - i, 1)).toISOString().slice(0, 7)), picked])];
 
 function Chart({ months, currency }: { months: Row[]; currency: string }) {
   const [on, setOn] = useState(months.length - 1);
+  useEffect(() => setOn(months.length - 1), [months]);
   const top = Math.max(1000, ...months.flatMap((m) => [m.income, m.expenses]));
   const unit = 10 ** Math.floor(Math.log10(top));
   const max = [1, 2, 3, 4, 5, 6, 8, 10].map((n) => n * unit).find((n) => n >= top)!;
@@ -26,19 +30,26 @@ export default function Dashboard() {
   const me = useMe();
   const [d, setD] = useState<Row | null>(null);
   const [problem, setProblem] = useState('');
-  useEffect(() => { if (me.pages.includes('dashboard')) api('dashboard').then(setD).catch((e) => setProblem(e.message)); }, [me]);
+  const [month, setMonth] = useState('');
+  const mine = me.pages.includes('dashboard');
+  useEffect(() => {
+    if (!mine) return;
+    let live = true;
+    api(`dashboard${month && `?month=${month}`}`).then((r) => { if (live) setD(r); }).catch((e) => live && setProblem(e.message));
+    return () => { live = false; };
+  }, [mine, month]);
   if (problem) return <Notice error>{problem}</Notice>;
   if (!d) return <p className="loading">Loading…</p>;
   const k = d.kpis, m = (n: number) => `${me.currency} ${money(n)}`;
   const tiles: [string, string, string, string][] = [
-    ...(d.months ? [['Rent to collect', m(k.to_collect), `${m(k.overdue)} overdue`, '/invoices?card=overdue'], ['Collected this month', m(k.collected), 'Approved payments', '/payments'],
+    ...(d.months ? [['Rent to collect', m(k.to_collect), `${m(k.overdue)} overdue`, '/invoices?card=overdue'], [`Collected in ${monthName(d.month, 'long')}`, m(k.collected), 'Approved payments', `/payments?card=approved&from=${d.month}-01&to=${lastDay(d.month)}`],
       ['Waiting for approval', String(k.invoices_pending + k.payments_pending), `${k.invoices_pending} invoices, ${k.payments_pending} payments`, k.invoices_pending ? '/invoices?card=pending' : '/payments?card=pending']] as [string, string, string, string][] : []),
     ['Units occupied', `${k.occupied} of ${k.units}`, `${k.units - k.occupied} empty`, '/units'], ['Open maintenance', String(k.maintenance), `${k.maintenance_high} high priority`, '/maintenance'],
     ...(d.followUps ? [['Follow-ups to do', String(k.follow_ups), 'Today and overdue', '/follow-ups']] as [string, string, string, string][] : []),
   ];
   return (
     <>
-      <div className="head"><h1>Dashboard</h1><span className="muted">{date(k.today)}</span></div>
+      <div className="head"><h1>Dashboard</h1><div className="buttons"><span className="muted">{date(k.today)}</span>{d.months && <select className="month" aria-label="Month" value={d.month} onChange={(e) => setMonth(e.target.value)}>{lastMonths(k.today, d.month).map((x) => <option key={x} value={x}>{monthName(x, 'long')} {x.slice(0, 4)}</option>)}</select>}</div></div>
       {k.failed_messages > 0 && <Notice error>{k.failed_messages} WhatsApp {k.failed_messages === 1 ? 'message' : 'messages'} could not be sent. <Link href="/messages?card=failed">See them</Link></Notice>}
       <div className="cards">{tiles.map(([label, value, note, href]) => <Link key={label} href={href}><span>{label}</span><strong>{value}</strong><span className="sub">{note}</span></Link>)}</div>
       <div className="boxes">

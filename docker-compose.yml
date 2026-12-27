@@ -36,6 +36,14 @@ services:
       AGENT_MODEL: ${AGENT_MODEL:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       ASSISTANT_HOURLY_LIMIT: ${ASSISTANT_HOURLY_LIMIT:-300}
+      APP_URL: ${APP_URL:-}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      N8N_SEND_URL: http://n8n:5678/webhook/erp-send-now
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET}
+      META_APP_SECRET: ${META_APP_SECRET:-}
+      META_VERIFY_TOKEN: ${META_VERIFY_TOKEN:-}
+      EVOLUTION_URL: http://evolution:8080
     mem_limit: 1g
     depends_on:
       db: { condition: service_healthy }
@@ -103,7 +111,14 @@ services:
       CACHE_REDIS_ENABLED: "true"
       CACHE_REDIS_URI: redis://redis:6379/6
       CACHE_LOCAL_ENABLED: "false"
+      # Only for the official Cloud API
+      WA_BUSINESS_TOKEN_WEBHOOK: ${META_VERIFY_TOKEN:-}
+      WA_BUSINESS_URL: https://graph.facebook.com
+      WA_BUSINESS_VERSION: ${META_API_VERSION:-v25.0}
+      WA_BUSINESS_LANGUAGE: en
       TELEMETRY_ENABLED: "false"
+      # Its normal log prints messages and keys
+      LOG_LEVEL: ERROR,WARN
     volumes:
       - evolution:/evolution/instances
     depends_on:

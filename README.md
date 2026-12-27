@@ -1,6 +1,6 @@
 # Realestate ERP
 
-ERP for real estate companies, set up for Qatar (QAR, Asia/Qatar time): properties, units, tenants, leases, rent schedule, enquiries, follow-ups, invoices, payments, expenses, double-entry accounts, reports, maintenance, and WhatsApp automation.
+ERP for real estate companies, set up for Qatar (QAR, Asia/Qatar time): properties, units, tenants, leases, rent schedule, enquiries, follow-ups, invoices, payments, expenses, double-entry accounts, owner payouts, reports, maintenance, file uploads, a tenant portal, and WhatsApp automation.
 
 | Folder | What it does |
 | --- | --- |
@@ -12,10 +12,28 @@ ERP for real estate companies, set up for Qatar (QAR, Asia/Qatar time): properti
 
 1. Rent invoices are made each day for rent due soon and wait as **Pending approval**. Staff can also make invoices by hand.
 2. When an Admin or Accountant approves an invoice, it is posted to the accounts and the PDF goes to the tenant on WhatsApp within about a minute.
-3. A recorded payment also waits for approval. Approving it posts it and sends the receipt PDF.
+3. A recorded payment also waits for approval. Approving it posts it, and sends the receipt and the updated invoice as PDFs. A slip from the tenant portal waits here too, and can be rejected with a reason.
 4. Approved records cannot be edited or deleted. **Void** cancels them with a reversing entry. Everything else moves to Trash for 30 days.
 
-Each message can be switched on or off in Settings.
+Each message can be switched on or off in Settings, and its wording changed there. When a message cannot be sent, or an n8n workflow fails, an alert shows on the bell and goes to the office on WhatsApp (and to the Admins by email, if email is set up).
+
+## Owners' money
+
+For a property that has an owner, collected rent is not the company's income. When a payment is approved, the rent is added to what is due to the owner and the management fee becomes the company's income. Costs of that property are taken off the owner's money, unless they are marked as the company's own cost. **Record payout** on an owner pays out what is due and never more. The owner statement report shows it all. Rent of a property without an owner is the company's own income.
+
+Invoices approved before this was added stay as they were posted.
+
+## Maintenance costs
+
+**Add cost** on a request makes the expense, and **Charge to tenant** puts an amount on a new invoice or on the next rent invoice.
+
+## Tenant portal
+
+Tenants open `/portal` and sign in with their WhatsApp number and a code sent to it. There they see their invoices and receipts, send a payment slip, and send and follow maintenance requests with photos. Set `APP_URL` in `.env`, so that messages can carry the address. The portal can be switched off in Settings.
+
+## Users, passwords and email
+
+A new user gets a link to choose a password. With `SMTP_URL` and `MAIL_FROM` in `.env` it goes by email, and "Forgot your password?" works. Without email, the Admin copies the link from the screen and passes it on.
 
 ## WhatsApp assistant
 
@@ -31,7 +49,7 @@ You need a server with Docker (4 GB of memory or more) and `openssl`.
 
 ```sh
 ./setup.sh                      # makes .env with random keys
-nano .env                       # add ANTHROPIC_API_KEY
+nano .env                       # add ANTHROPIC_API_KEY, APP_URL and, if you like, email
 docker compose up -d --build
 
 # first company and admin user
@@ -47,11 +65,11 @@ The site is open only on the server itself until you do the next step.
 ## Open it to the internet
 
 1. Point your domain to the server and open ports 80 and 443. Keep every other port closed except SSH.
-2. In `.env`, remove the `#` from `COMPOSE_PROFILES=https`, `DOMAIN` and `COOKIE_SECURE=true`, and fill in the domain.
+2. In `.env`, remove the `#` from `COMPOSE_PROFILES=https`, `DOMAIN` and `COOKIE_SECURE=true`, fill in the domain, and set `APP_URL=https://` and the domain.
 3. Run `docker compose up -d`. Caddy gets the https certificate by itself.
 4. Put the domain behind [Cloudflare](https://www.cloudflare.com) with the proxy on and SSL mode "Full (strict)". The limits below stop floods from a few addresses. An attack from thousands of machines fills the server's line before any code runs, and only a network like Cloudflare can absorb that. Once it works, let ports 80 and 443 accept only [Cloudflare's addresses](https://www.cloudflare.com/ips/), so nobody can go around it.
 
-If you use your own Nginx instead of Caddy, set `proxy_set_header X-Forwarded-For $remote_addr;`. Without it, a visitor can pretend to be another address.
+If you use your own Nginx instead of Caddy, set `proxy_set_header X-Forwarded-For $remote_addr;` and `client_max_body_size 9m;`. Without the first, a visitor can pretend to be another address.
 
 n8n (5678) and Evolution API (8080) must stay closed to the internet. From your own computer, use a tunnel: `ssh -L 5678:127.0.0.1:5678 -L 8080:127.0.0.1:8080 user@server`.
 
@@ -65,11 +83,15 @@ n8n (5678) and Evolution API (8080) must stay closed to the internet. From your 
 | Risk | What stops it |
 | --- | --- |
 | Password guessing | 8 tries for one person from one address, 40 from one address, 100 for one email, in 15 minutes |
-| Floods | 300 calls a minute for each user, 1,200 for each address. Slow queries stop after 15 seconds. Bodies are limited to 200 KB |
+| Floods | 300 calls a minute for each user, 1,200 for each address. Slow queries stop after 15 seconds. Bodies are limited to 200 KB, files to 8 MB |
 | Seeing another company's data | The company comes from the session on the server, in every query |
 | Seeing too much | Each role opens only its own pages, and a list sends only the fields it shows or edits |
 | Another site acting for a signed-in user | SameSite cookie, and the browser's `Sec-Fetch-Site` header is checked |
 | A WhatsApp flood running up the Claude bill | 30 answers an hour for one number, 300 messages an hour for the company (`ASSISTANT_HOURLY_LIMIT`) |
+| Someone opening another tenant's portal | The code goes only to the number saved on the tenant, works once, for 10 minutes and 5 tries. The tenant comes from the session, in every query. The code is never shown in the ERP |
+| Harmful uploads | Only PDF, JPG, PNG and WebP, checked by content, not by name. 40 files for a record, 40 a day for a portal tenant |
+| Stolen or old links | Password links work once, and are kept only as a hash. A new password signs out the other devices |
+| Made-up messages on the Cloud API | Meta's signature is checked before Evolution API sees the event |
 | A problem in n8n or Evolution API | They use their own database users, which cannot open the ERP's data |
 
 The call limits are counted in the memory of one backend process. If you run several, move them to a shared store.
@@ -94,6 +116,7 @@ The database is updated by itself when the backend starts. New changes go in a n
 
 ## Not built yet
 
-- Tenant web portal. Tenants use WhatsApp for now.
 - Online payment.
+- Arabic and Malayalam screens. The wording of WhatsApp messages can be in any language.
+- Hand-made journal entries, opening balances and transfers between cash and bank.
 - VAT is off, and can be turned on in Settings if Qatar brings it in.

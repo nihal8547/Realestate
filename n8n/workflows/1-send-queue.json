@@ -23,6 +23,30 @@
       }
     },
     {
+      "id": "now",
+      "name": "Send now",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "erp-send-now",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "erp-send-now",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "erpWebhookSecret",
+          "name": "ERP webhook secret"
+        }
+      }
+    },
+    {
       "id": "config",
       "name": "Config",
       "type": "n8n-nodes-base.set",
@@ -187,6 +211,17 @@
         ]
       ]
     },
+    "Send now": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Config": {
       "main": [
         [
@@ -270,7 +305,8 @@
     "executionOrder": "v1",
     "timezone": "Asia/Qatar",
     "saveDataSuccessExecution": "none",
-    "saveDataErrorExecution": "all"
+    "saveDataErrorExecution": "all",
+    "errorWorkflow": "erpProblemAlert1"
   },
   "active": false
 }

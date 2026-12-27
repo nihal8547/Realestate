@@ -81,8 +81,8 @@ export async function invoicePdf(db: Queryable, companyId: number, id: number) {
       doc.font('Helvetica-Bold').fontSize(10).fillColor(INK).text(label, LEFT, doc.y + 10);
       pick(doc, text).fontSize(9.5).fillColor(MUTED).text(words(text), { width: RIGHT - LEFT });
     }
-    const stamp = i.state === 'Void' ? 'VOID' : i.state === 'Approved' ? '' : 'NOT APPROVED';
-    if (stamp) doc.save().rotate(-30, { origin: [300, 420] }).font('Helvetica-Bold').fontSize(54).fillColor('#b42323').opacity(0.18).text(stamp, 60, 390, { width: 480, align: 'center' }).restore();
+    const stamp = i.state === 'Void' ? 'VOID' : i.state !== 'Approved' ? 'NOT APPROVED' : i.balance <= 0 ? 'PAID' : '';
+    if (stamp) doc.save().rotate(-30, { origin: [300, 420] }).font('Helvetica-Bold').fontSize(54).fillColor(stamp === 'PAID' ? '#17663a' : '#b42323').opacity(0.18).text(stamp, 60, 390, { width: 480, align: 'center' }).restore();
   }, `Invoice ${i.no}`);
   return { data, name: `${i.no}.pdf`, state: i.state as string, tenantId: i.tenant_id as number };
 }

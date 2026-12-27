@@ -16,7 +16,7 @@ export interface Field {
   /** Shown only when a record is created. */
   createOnly?: boolean;
 }
-export interface Column { key: string; label: string; type: 'text' | 'money' | 'number' | 'date' | 'datetime' | 'chip'; sub?: string; subType?: 'date' }
+export interface Column { key: string; label: string; type: 'text' | 'money' | 'number' | 'date' | 'datetime' | 'chip'; sub?: string; subType?: 'date'; /** Only these roles see it. */ roles?: Role[] }
 export interface Card { key: string; label: string; match?: string[]; sum?: string; note?: string }
 export interface Action {
   key: string;
@@ -28,8 +28,10 @@ export interface Action {
   /** Asked before the action runs. */
   confirm?: string;
   bulk?: boolean;
-  run: (db: Queryable, ctx: Ctx, row: Row, input: Row) => Promise<string>;
+  run: (db: Queryable, ctx: Ctx, row: Row, input: Row) => Promise<Said>;
 }
+/** What the person is told afterwards. A link is shown with a copy button. */
+export type Said = string | { message: string; link?: string };
 export interface Section { title: string; columns: Column[]; rows: Row[]; resource?: string }
 export interface Resource {
   key: string;
@@ -55,6 +57,8 @@ export interface Resource {
   noEdit?: boolean;
   noDelete?: boolean;
   deleteText?: string;
+  /** Which files can be kept with a record, and who sees and adds them. */
+  files?: { kinds: string[]; read: Role[]; write: Role[] };
   /** Extra SQL condition for this user, using $n placeholders starting at the given index. */
   scope?: (ctx: Ctx) => { sql: string; param: unknown } | null;
   /** Reason the record cannot be edited, or null. */
@@ -63,7 +67,7 @@ export interface Resource {
   editable?: (row: Row) => string[] | null;
   /** Turns checked input into column values. */
   prepare?: (db: Queryable, ctx: Ctx, input: Row, existing: Row | null) => Promise<Row>;
-  created?: (db: Queryable, ctx: Ctx, id: number, input: Row) => Promise<void>;
+  created?: (db: Queryable, ctx: Ctx, id: number, input: Row) => Promise<Said | void>;
   updated?: (db: Queryable, ctx: Ctx, before: Row, after: Row) => Promise<void>;
   /** True when Delete must void the record instead. */
   voids?: (row: Row) => boolean;
@@ -72,7 +76,7 @@ export interface Resource {
   beforeDelete?: (db: Queryable, ctx: Ctx, row: Row) => Promise<void>;
   /** Throws when the record must not come back from Trash. */
   beforeRestore?: (db: Queryable, ctx: Ctx, row: Row) => Promise<void>;
-  detail?: (db: Queryable, ctx: Ctx, row: Row) => Promise<{ facts: { label: string; value: unknown; type?: Column['type'] }[]; sections: Section[]; document?: string; images?: number[] }>;
+  detail?: (db: Queryable, ctx: Ctx, row: Row) => Promise<{ facts: { label: string; value: unknown; type?: Column['type'] }[]; sections: Section[]; document?: string; link?: string }>;
 }
 
 export const shown = (columns: Column[]) => columns.flatMap((c) => (c.sub ? [c.key, c.sub] : [c.key]));

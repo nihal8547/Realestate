@@ -15,9 +15,8 @@
         "rule": {
           "interval": [
             {
-              "field": "days",
-              "triggerAtHour": 9,
-              "triggerAtMinute": 15
+              "field": "cronExpression",
+              "expression": "5 7-20 * * *"
             }
           ]
         }
@@ -96,7 +95,8 @@
     "executionOrder": "v1",
     "timezone": "Asia/Qatar",
     "saveDataSuccessExecution": "none",
-    "saveDataErrorExecution": "all"
+    "saveDataErrorExecution": "all",
+    "errorWorkflow": "erpProblemAlert1"
   },
   "active": false
 }

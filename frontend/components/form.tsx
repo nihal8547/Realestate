@@ -84,7 +84,7 @@ export function FormDialog({ title, fields, record, intro, submit = 'Save', onSu
   }
   return (
     <Dialog title={title} side={fields.length > 0} onClose={onClose}>
-      <form onSubmit={send} noValidate>
+      <form method="post" onSubmit={send} noValidate>
         <div className="fields">
           {intro && <p className="muted">{intro}</p>}
           {fields.map((f) => {

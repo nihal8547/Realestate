@@ -25,7 +25,7 @@ const owners = [await add('owners', { name: 'Khalid Al-Otaibi', phone: '50000201
 const props: Record<string, number> = {
   AN: await add('properties', { name: 'Al Noor Residency', type: 'Residential', address: 'Al Mansoura, Doha', owner_id: owners[0] }),
   PP: await add('properties', { name: 'Palm Plaza', type: 'Commercial', address: 'Lusail', owner_id: owners[1] }),
-  LH: await add('properties', { name: 'Lusail Heights', type: 'Residential', address: 'Lusail', owner_id: owners[0] }),
+  LH: await add('properties', { name: 'Lusail Heights', type: 'Residential', address: 'Lusail' }),
 };
 // unit, type, rent, tenant, lease starts this many months ago
 const units: [string, string, number, string | null, number][] = [
@@ -61,6 +61,10 @@ for (let m = 5; m >= 0; m--) {
   await add('expenses', { vendor: 'Doha Facility Services', date: shift(-m), account_id: category.Cleaning, property_id: props.AN, amount: 1800, paid_from: 'Bank' });
   await add('expenses', { vendor: 'SafeGuard Security', date: shift(-m), account_id: category.Security, property_id: props.PP, amount: 3200, paid_from: 'Bank' });
   await add('expenses', { vendor: 'CoolAir Technicians', date: shift(-m), account_id: category['Repairs and maintenance'], property_id: props.LH, amount: 700 + m * 350, ...(m ? { paid_from: 'Bank' } : {}) });
+}
+for (const id of owners) {
+  const { due } = (await one(pool, 'SELECT due FROM v_owners WHERE id = $1', [id]))!;
+  if (due > 1000) await add('payouts', { owner_id: id, date: today, amount: Math.floor(due / 2000) * 1000, paid_from: 'Bank', reference: 'Demo transfer' });
 }
 const problem = async (tenant: string, title: string, cat: string, priority: string, extra = {}) => add('maintenance', { title, category: cat, priority, unit_id: tenants[tenant].unit, tenant_id: tenants[tenant].id, status: 'New', ...extra });
 await problem('Sara Thomas', 'Kitchen sink leaking', 'Plumbing', 'High');
