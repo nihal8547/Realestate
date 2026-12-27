@@ -319,6 +319,109 @@ test('ending a lease clears the rest of the schedule, and every page and report 
   await ok('leasing', 'GET', '/api/dashboard');
 });
 
+const LISTS = ['properties', 'units', 'owners', 'tenants', 'leases', 'installments', 'enquiries', 'follow-ups', 'invoices', 'payments', 'expenses', 'accounts', 'maintenance', 'messages', 'chats', 'users'];
+
+test('every role reaches exactly its own pages', async () => {
+  await ok('a', 'POST', '/api/r/users', { name: 'manager', email: 'manager@example.com', role: 'Property manager', password: PASS, status: 'Active' });
+  await login('manager', 'manager@example.com');
+  const closed = {
+    a: [], manager: ['accounts', 'users', 'settings'], accountant: ['enquiries', 'follow-ups', 'users', 'settings'],
+    leasing: ['installments', 'invoices', 'payments', 'expenses', 'accounts', 'users', 'reports', 'settings'],
+    fixer: [...LISTS.filter((k) => k !== 'maintenance'), 'dashboard', 'reports', 'settings'],
+  };
+  for (const [who, no] of Object.entries(closed)) {
+    const paths = [...LISTS.map((k) => [k, `/api/r/${k}`]), ...LISTS.map((k) => [k, `/api/r/${k}/meta`]), ['dashboard', '/api/dashboard'], ['settings', '/api/settings'], ['reports', '/api/reports/profit-and-loss'], ['invoices', `/api/documents/invoice/${id.invoice}`]];
+    for (const [page, path] of paths) assert.equal((await call(who, 'GET', path)).status, no.includes(page) ? 403 : 200, `${who} ${path}`);
+    assert.deepEqual((await ok(who, 'GET', '/api/auth/me')).pages.toSorted(), [...LISTS, 'dashboard', 'reports', 'settings'].filter((k) => !no.includes(k)).toSorted());
+  }
+});
+
+test('no record, action, document or photo opens for another company', async () => {
+  for (const key of LISTS) {
+    const row = (await ok('a', 'GET', `/api/r/${key}`)).rows[0];
+    if (!row) continue;
+    for (const [method, path] of [['GET', ''], ['PATCH', ''], ['DELETE', ''], ['POST', '/restore'], ...['approve', 'pay', 'send', 'retry', 'cancel', 'end', 'convert', 'done', 'completed'].map((a) => ['POST', `/actions/${a}`])]) {
+      const { status } = await call('b', method, `/api/r/${key}/${row.id}${path}`, method === 'GET' ? undefined : {});
+      assert.ok([403, 404].includes(status), `${method} ${key}${path}: ${status}`);
+    }
+  }
+  assert.equal((await call('b', 'GET', `/api/documents/invoice/${id.invoice}`)).status, 404);
+  const photo = (await db.query('SELECT id FROM files LIMIT 1')).rows[0];
+  assert.equal((await call('b', 'GET', `/api/files/${photo.id}`)).status, 404);
+  assert.equal((await call('leasing', 'GET', `/api/files/${photo.id}`)).status, 200);
+});
+
+test('only the fields a page needs are sent', async () => {
+  const row = async (who, path) => (await ok(who, 'GET', path)).rows[0];
+  const keys = Object.keys(await row('accountant', '/api/r/tenants'));
+  for (const k of ['company_id', 'deleted_at', 'id_number', 'notes']) assert.ok(!keys.includes(k), k);
+  assert.ok('id_number' in (await row('leasing', '/api/r/tenants'))); // may edit it
+  const text = JSON.stringify(await ok('a', 'GET', '/api/r/users'));
+  assert.doesNotMatch(text, /password_hash|argon2/);
+  assert.doesNotMatch(JSON.stringify(await ok('a', 'GET', `/api/r/tenants/${id.tenant}`)), /dedupe_key|company_id|external_id/);
+});
+
+test('strange input gets a clear refusal, never a server error', async () => {
+  for (const path of ['r/invoices?page=1e300', 'r/invoices?size=5.5', 'r/invoices?q=%00', 'r/invoices/99999999999999999999', 'r/invoices/1.5', 'r/invoices/x', 'reports/profit-and-loss?from=2026-02-31', 'options/tenant?id=99999999999999999999',
+    'options/constructor', 'r/__proto__', 'r/invoices?from=0000-01-01', 'r/invoices?sort=id;drop table users', "r/invoices?q=' OR 1=1--", 'r/invoices?q[]=a&card=constructor', 'reports/constructor', 'search?q=%00%00'])
+    assert.ok((await call('a', 'GET', `/api/${path}`)).status < 500, path);
+  for (const body of [{ amount: 0 }, { amount: -5 }, { amount: 'x' }, { amount: 1e300 }, { amount: null }, { date: '2026-02-31' }, { account_id: 9e18 }, { vendor: 'a\u0000b' }])
+    assert.equal((await call('a', 'POST', '/api/r/expenses', { vendor: 'V', date: today, account_id: (await db.query("SELECT id FROM accounts WHERE company_id = $1 AND type = 'Expense' LIMIT 1", [id.a])).rows[0].id, amount: 5, ...body })).status, 400, JSON.stringify(body));
+});
+
+test('an old rent invoice cannot come back beside its replacement', async () => {
+  const lease = (await ok('a', 'POST', '/api/r/leases', { tenant_id: id.tenant2, unit_id: id.unit2, start_date: today, end_date: plus(360), rent: 1000, frequency: 'Monthly', deposit: 0 })).id;
+  await ok('a', 'POST', `/api/r/leases/${lease}/actions/sign`, { signed_on: today });
+  const s = (await db.query('SELECT id FROM installments WHERE lease_id = $1 ORDER BY due_date LIMIT 1', [lease])).rows[0].id;
+  const latest = async () => (await db.query('SELECT invoice_id FROM installments WHERE id = $1', [s])).rows[0].invoice_id;
+  await ok('a', 'POST', `/api/r/installments/${s}/actions/invoice`);
+  const first = await latest();
+  await ok('a', 'DELETE', `/api/r/invoices/${first}`);
+  await ok('a', 'POST', `/api/r/installments/${s}/actions/invoice`);
+  assert.equal((await call('a', 'POST', `/api/r/invoices/${first}/restore`)).status, 400);
+});
+
+const raw = (path, options) => fetch(api + path, options).then((r) => r.status);
+const JSON_TYPE = { 'content-type': 'application/json' };
+
+test('large bodies, forms and calls from other sites are refused', async () => {
+  const big = JSON.stringify({ email: 'a'.repeat(300_000), password: 'x' });
+  assert.equal(await raw('/api/auth/login', { method: 'POST', headers: JSON_TYPE, body: big }), 413);
+  assert.equal(await raw('/automation/whatsapp/webhook', { method: 'POST', headers: JSON_TYPE, body: big }), 401);
+  assert.equal(await raw('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'email=a@example.com&password=x' }), 400);
+  for (const site of ['cross-site', 'same-site']) assert.equal(await raw('/api/r/tenants', { method: 'POST', headers: { ...JSON_TYPE, cookie: cookies.a, 'sec-fetch-site': site }, body: '{}' }), 403);
+  const res = await fetch(`${api}/api/r/tenants`, { headers: { cookie: cookies.a } });
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+});
+
+test('password guessing stops after 8 tries, even when all are sent at once', async () => {
+  const attempt = (email, password, ip) => raw('/api/auth/login', { method: 'POST', headers: { ...JSON_TYPE, 'x-forwarded-for': ip }, body: JSON.stringify({ email, password }) });
+  const all = await Promise.all(Array.from({ length: 40 }, () => attempt('b@example.com', 'wrong-password', '203.0.113.5')));
+  assert.equal(all.filter((s) => s === 401).length, 8);
+  assert.equal(await attempt('b@example.com', PASS, '203.0.113.5'), 429);
+  assert.equal(await attempt('b@example.com', PASS, '203.0.113.6'), 200); // the real user, somewhere else, is not locked out
+  const many = await Promise.all(Array.from({ length: 60 }, (_, i) => attempt(`x${i}@example.com`, 'wrong-password', '203.0.113.7')));
+  assert.equal(many.filter((s) => s === 401).length, 40);
+});
+
+test('a flood is cut off for the one who sends it, not for others', async () => {
+  const flood = await Promise.all(Array.from({ length: 330 }, () => call('b', 'GET', '/api/r/owners').then((r) => r.status)));
+  assert.ok(flood.filter((s) => s === 429).length >= 30);
+  assert.ok(flood.every((s) => s === 200 || s === 429));
+  assert.equal((await call('a', 'GET', '/api/r/owners')).status, 200);
+  const anonymous = await Promise.all(Array.from({ length: 1300 }, () => raw('/api/auth/me', { headers: { 'x-forwarded-for': '203.0.113.9' } })));
+  assert.ok(anonymous.filter((s) => s === 429).length >= 100);
+  assert.equal((await call('a', 'GET', '/api/auth/me')).status, 200);
+});
+
+test('the assistant pauses when messages flood in, and the office hears once', async () => {
+  await db.query("INSERT INTO inbound_messages (company_id, phone, body, external_id) SELECT $1, '9746' || lpad(n::text, 7, '0'), 'hi', 'flood-' || n FROM generate_series(1, 300) n", [id.a]);
+  const before = asked.length;
+  for (const n of [1, 2]) assert.deepEqual((await ok('n8n', 'POST', '/automation/whatsapp/webhook', { event: 'messages.upsert', instance: `inst-${id.a}`, data: { key: { id: `after-flood-${n}`, remoteJid: `9747000000${n}@s.whatsapp.net` }, message: { conversation: 'hello' }, messageType: 'conversation' } })).messages, []);
+  assert.equal(asked.length, before);
+  assert.equal((await db.query("SELECT 1 FROM outbox WHERE dedupe_key LIKE 'assistant-paused:%'")).rows.length, 1);
+});
+
 test('a blocked user is signed out at once', async () => {
   await ok('a', 'PATCH', `/api/r/users/${id.leasing}`, { status: 'Blocked' });
   assert.equal((await call('leasing', 'GET', '/api/auth/me')).status, 401);

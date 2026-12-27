@@ -6,7 +6,7 @@ if [ -f .env ]; then echo ".env is already there. Nothing was changed."; exit 0;
 umask 077
 while IFS= read -r line; do
   case "$line" in
-    POSTGRES_PASSWORD=|AUTOMATION_KEY=|EVOLUTION_API_KEY=|WEBHOOK_SECRET=|N8N_ENCRYPTION_KEY=) echo "$line$(openssl rand -hex 32)" ;;
+    POSTGRES_PASSWORD=|N8N_DB_PASSWORD=|EVOLUTION_DB_PASSWORD=|AUTOMATION_KEY=|EVOLUTION_API_KEY=|WEBHOOK_SECRET=|N8N_ENCRYPTION_KEY=) echo "$line$(openssl rand -hex 32)" ;;
     *) echo "$line" ;;
   esac
 done < .env.example > .env.new

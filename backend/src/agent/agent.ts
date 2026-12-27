@@ -14,9 +14,9 @@ export const MODEL = process.env.AGENT_MODEL || 'claude-opus-5-6';
 
 const json = (v: unknown) => JSON.stringify(v);
 
-export async function tellOffice(companyId: number, body: string, ref?: string) {
+export async function tellOffice(companyId: number, body: string, ref?: string, dedupe?: string) {
   const c = await company(pool, companyId);
-  await queueMessage(pool, { companyId, name: 'Office', phone: c.office_phone, type: 'Office alert', ref, body });
+  await queueMessage(pool, { companyId, name: 'Office', phone: c.office_phone, type: 'Office alert', ref, body, dedupe });
 }
 
 function officeTool(m: Incoming) {

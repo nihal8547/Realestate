@@ -4,7 +4,7 @@ import { one, pool, tx, type Queryable, type Row } from '../db/db.js';
 import { RESOURCE } from './definitions.js';
 import { normalizePhone } from './phone.js';
 import { REFS } from './refs.js';
-import type { Action, Ctx, Field, Resource } from './types.js';
+import { pickKeys, shown, type Action, type Ctx, type Field, type Resource } from './types.js';
 
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
 const EMPTY = (v: unknown) => v === undefined || v === null || v === '';
@@ -81,8 +81,8 @@ export class ResourceService {
   async list(key: string, ctx: Ctx, q: Record<string, string | undefined>) {
     const r = this.get(key, ctx);
     const { params, where } = this.filtered(r, ctx, q);
-    const size = Math.min(100, Math.max(5, Number(q.size) || 20));
-    const page = Math.max(1, Math.floor(Number(q.page)) || 1);
+    const size = Math.min(100, Math.max(5, Math.floor(Number(q.size)) || 20));
+    const page = Math.min(100_000, Math.max(1, Math.floor(Number(q.page)) || 1));
     const sortKey = (q.sort || r.sort).replace(/^-/, '');
     const sort = r.columns.some((c) => c.key === sortKey) || sortKey === r.sort.replace(/^-/, '') ? sortKey : 'id';
     const dir = (q.sort || r.sort).startsWith('-') ? 'DESC' : 'ASC';
@@ -100,13 +100,15 @@ export class ResourceService {
     return { rows: rows.map((row) => this.present(r, ctx, row)), total, page, size, cards };
   }
 
-  /** Tells the screen what may be done with a record, so the screen holds no rules. */
+  /** Tells the screen what may be done with a record, so the screen holds no rules. Only what the page shows or edits is sent. */
   private present(r: Resource, ctx: Ctx, row: Row) {
     const actions = (r.actions ?? []).filter((a) => a.roles.includes(ctx.role) && a.when(row)).map((a) => ({
       key: a.key, label: a.label, primary: a.primary, confirm: a.confirm, bulk: a.bulk,
       fields: a.fields?.map((f) => (typeof f.default === 'string' && f.default.startsWith('=') ? { ...f, default: row[f.default.slice(1)] } : f)),
     }));
-    return { ...row, _actions: row.deleted_at ? [] : actions, _locked: r.locked?.(row) ?? null, _editable: r.editable?.(row) ?? null, _voids: r.voids?.(row) ?? false };
+    const canEdit = r.write.includes(ctx.role) && !r.noEdit;
+    const keys = ['id', r.name, ...(r.status ? [r.status] : []), ...shown(r.columns), ...(canEdit ? r.fields.map((f) => f.key) : [])];
+    return { ...pickKeys(row, keys), _actions: row.deleted_at ? [] : actions, _locked: r.locked?.(row) ?? null, _editable: r.editable?.(row) ?? null, _voids: r.voids?.(row) ?? false };
   }
 
   private async find(db: Queryable, r: Resource, ctx: Ctx, id: number, trash = false): Promise<Row> {
@@ -233,7 +235,7 @@ export class ResourceService {
     if (r.noDelete) throw new ForbiddenException('This cannot be restored.');
     return tx(async (db) => {
       const row = await this.find(db, r, ctx, id, true);
-      if (key === 'payments') await r.prepare!(db, ctx, { amount: row.amount }, row);
+      await r.beforeRestore?.(db, ctx, row);
       await db.query(`UPDATE ${r.table} SET deleted_at = NULL WHERE id = $1`, [id]);
       await this.log(db, ctx, r, id, 'Restored from Trash');
       return { message: `${row[r.name]} restored.` };

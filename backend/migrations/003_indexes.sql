@@ -1,0 +1,20 @@
+-- Lookups that the list pages, reports and jobs repeat for every row.
+CREATE INDEX units_property ON units (property_id);
+CREATE INDEX leases_unit ON leases (unit_id);
+CREATE INDEX installments_lease ON installments (lease_id);
+CREATE INDEX installments_invoice ON installments (invoice_id);
+CREATE INDEX invoices_unit ON invoices (unit_id);
+CREATE INDEX expenses_property ON expenses (property_id);
+CREATE INDEX maintenance_unit ON maintenance_requests (unit_id);
+CREATE INDEX maintenance_tenant ON maintenance_requests (tenant_id);
+CREATE INDEX follow_ups_enquiry ON follow_ups (enquiry_id);
+CREATE INDEX journal_entries_date ON journal_entries (company_id, date);
+CREATE INDEX outbox_document ON outbox (document, document_id);
+CREATE INDEX outbox_ref ON outbox (company_id, ref);
+CREATE INDEX outbox_phone ON outbox (company_id, phone, created_at);
+CREATE INDEX outbox_tenant ON outbox (tenant_id);
+CREATE INDEX inbound_tenant ON inbound_messages (tenant_id);
+CREATE INDEX inbound_time ON inbound_messages (company_id, created_at);
+CREATE INDEX files_maintenance ON files (maintenance_id);
+CREATE INDEX sessions_user ON sessions (user_id);
+CREATE INDEX sessions_expiry ON sessions (expires_at);

@@ -4,7 +4,7 @@ import { activateLease, approveInvoice, approvePayment, checkPayable, day, invoi
 import { post, reverse } from '../billing/ledger.js';
 import { nextNo, one, type Queryable, type Row } from '../db/db.js';
 import { queueMessage } from '../whatsapp/outbox.js';
-import type { Column, Resource, Role, Section } from './types.js';
+import { pickKeys, shown, type Column, type Resource, type Role, type Section } from './types.js';
 
 const ALL: Role[] = ['Admin', 'Property manager', 'Leasing agent', 'Accountant', 'Maintenance staff'];
 const OFFICE: Role[] = ['Admin', 'Property manager', 'Leasing agent', 'Accountant'];
@@ -21,7 +21,7 @@ async function refuse(db: Queryable, sql: string, id: number, message: string) {
   if (await one(db, sql, [id])) throw new BadRequestException(message);
 }
 const table = async (db: Queryable, title: string, resource: string | undefined, columns: Column[], sql: string, params: unknown[]): Promise<Section> =>
-  ({ title, resource, columns, rows: (await db.query(sql, params)).rows });
+  ({ title, resource, columns, rows: (await db.query(sql, params)).rows.map((r) => pickKeys(r, ['id', ...shown(columns)])) });
 
 const INVOICE_COLS: Column[] = [
   { key: 'no', label: 'Invoice', type: 'text' }, { key: 'due_date', label: 'Due date', type: 'date' },
@@ -207,6 +207,9 @@ export const RESOURCES: Resource[] = [
       return out;
     },
     beforeDelete: async (_d, _c, r) => { if (r.state === 'Void') throw new BadRequestException('A void invoice stays in the history.'); },
+    beforeRestore: async (db, _c, r) => {
+      if (r.kind === 'Rent' && r.lease_id && !(await one(db, 'SELECT 1 FROM installments WHERE invoice_id = $1', [r.id]))) throw new BadRequestException('A newer invoice was made for this rent, so this one cannot come back.');
+    },
     actions: [
       { key: 'approve', label: 'Approve and send', primary: true, roles: APPROVE, bulk: true, when: (r) => ['Draft', 'Pending approval'].includes(r.state), confirm: 'The invoice goes into the accounts and is sent to the tenant on WhatsApp.', run: (db, ctx, r) => approveInvoice(db, ctx, r.id) },
       { key: 'pay', label: 'Record payment', primary: true, roles: MONEY, when: (r) => r.balance > 0, fields: [{ key: 'date', label: 'Date', type: 'date', required: true }, { key: 'mode', label: 'Paid by', type: 'select', options: MODES, required: true, default: 'Bank transfer' }, { key: 'amount', label: 'Amount', type: 'money', required: true, default: '=balance' }, { key: 'reference', label: 'Reference or cheque number', type: 'text' }],
@@ -236,6 +239,7 @@ export const RESOURCES: Resource[] = [
       return existing ? input : { ...input, no: await nextNo(db, ctx.companyId, 'RCP') };
     },
     beforeDelete: async (_d, _c, r) => { if (r.state === 'Void') throw new BadRequestException('A void payment stays in the history.'); },
+    beforeRestore: (db, ctx, r) => checkPayable(db, ctx, r.invoice_id, r.amount),
     actions: [
       { key: 'approve', label: 'Approve and send receipt', primary: true, roles: APPROVE, bulk: true, when: (r) => r.state === 'Pending approval', confirm: 'The money is added to the accounts and the receipt is sent to the tenant on WhatsApp.', run: (db, ctx, r) => approvePayment(db, ctx, r.id) },
       { key: 'send', label: 'Send receipt again', roles: MONEY, when: (r) => r.state === 'Approved', run: async (db, ctx, r) => { await sendReceipt(db, ctx.companyId, r.id, false); return `Receipt ${r.no} is queued for WhatsApp.`; } }],

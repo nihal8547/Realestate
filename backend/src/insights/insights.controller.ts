@@ -10,7 +10,7 @@ import { AUTOMATIONS } from '../whatsapp/outbox.js';
 const only = (u: Ctx, roles: Role[]) => { if (!roles.includes(u.role)) throw new ForbiddenException('Your role cannot do this.'); };
 const all = async (sql: string, params: unknown[]) => (await pool.query(sql, params)).rows;
 const text = (max: number) => z.string().trim().max(max);
-const isDate = (s?: string): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
+const isDate = (s?: string): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
 
 interface Report { title: string; note?: string; columns: Column[]; rows: Record<string, unknown>[]; totals?: Record<string, unknown> }
 const sum = (rows: Record<string, any>[], key: string) => Math.round(rows.reduce((s, r) => s + Number(r[key] ?? 0), 0) * 100) / 100;

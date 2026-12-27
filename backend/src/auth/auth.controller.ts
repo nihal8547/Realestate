@@ -12,7 +12,7 @@ export class AuthController {
 
   @Public() @Post('login') @HttpCode(200)
   async login(@Body() body: { email?: unknown; password?: unknown }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    if (typeof body?.email !== 'string' || typeof body.password !== 'string' || body.password.length > 200) throw new BadRequestException('Enter your email and password.');
+    if (typeof body?.email !== 'string' || typeof body.password !== 'string' || body.email.length > 200 || body.password.length > 200) throw new BadRequestException('Enter your email and password.');
     const { token, maxAge } = await this.auth.login(body.email.trim(), body.password, req.ip ?? '');
     res.cookie(COOKIE, token, { ...this.cookie, maxAge });
     return { ok: true };

@@ -16,8 +16,9 @@ function RefPicker({ field, value, onChange, id }: { field: Field; value: number
   }, []); // the first value only; later values are set by picking
   useEffect(() => {
     if (!open) return;
-    const t = setTimeout(() => api<Row[]>(`options/${field.ref}?q=${encodeURIComponent(value ? '' : text)}`).then((r) => { setItems(r); setActive(0); }).catch(() => setItems([])), 180);
-    return () => clearTimeout(t);
+    let live = true;
+    const t = setTimeout(() => api<Row[]>(`options/${field.ref}?q=${encodeURIComponent(value ? '' : text)}`).then((r) => { if (live) { setItems(r); setActive(0); } }).catch(() => live && setItems([])), 180);
+    return () => { live = false; clearTimeout(t); };
   }, [open, text, value, field.ref]);
   const pick = (r: Row) => { onChange(r.id); setText(r.label); setOpen(false); };
   return (

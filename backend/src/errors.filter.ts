@@ -23,6 +23,12 @@ export class ErrorFilter implements ExceptionFilter {
     if (e?.code === '40P01' || e?.code === '40001') return res.status(409).json({ message: 'Someone else changed this at the same time. Try again.' });
     if (e?.type === 'entity.too.large') return res.status(413).json({ message: 'This is too large.' });
     if (e?.type === 'entity.parse.failed') return res.status(400).json({ message: 'The request could not be read.' });
+    // Class 22 is a value the database cannot read, such as a number that is far too large.
+    if (/^22/.test(e?.code ?? '') || ['23502', '23503', '23505', '23514'].includes(e?.code)) return res.status(400).json({ message: 'One of the values is not valid. Check them and try again.' });
+    if (e?.code === '57014' || /timeout exceeded when trying to connect/.test(e?.message ?? '')) {
+      console.error('Too slow or too busy:', e.message);
+      return res.status(503).json({ message: 'The server is busy. Try again in a moment.' });
+    }
     console.error(e);
     return res.status(500).json({ message: 'Something went wrong. Try again.' });
   }

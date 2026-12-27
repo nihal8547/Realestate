@@ -70,5 +70,10 @@ export interface Resource {
   void?: (db: Queryable, ctx: Ctx, row: Row) => Promise<void>;
   /** Throws when the record must not be deleted. */
   beforeDelete?: (db: Queryable, ctx: Ctx, row: Row) => Promise<void>;
+  /** Throws when the record must not come back from Trash. */
+  beforeRestore?: (db: Queryable, ctx: Ctx, row: Row) => Promise<void>;
   detail?: (db: Queryable, ctx: Ctx, row: Row) => Promise<{ facts: { label: string; value: unknown; type?: Column['type'] }[]; sections: Section[]; document?: string; images?: number[] }>;
 }
+
+export const shown = (columns: Column[]) => columns.flatMap((c) => (c.sub ? [c.key, c.sub] : [c.key]));
+export const pickKeys = (row: Row, keys: string[]): Row => Object.fromEntries(keys.filter((k) => k in row).map((k) => [k, row[k]]));

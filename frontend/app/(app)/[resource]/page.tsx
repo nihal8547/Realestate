@@ -1,5 +1,5 @@
 'use client';
-import Link from 'next/link';
+import Link from '@/components/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useTasks } from '@/components/actions';
@@ -36,11 +36,15 @@ function ListPage() {
     for (const [k, v] of Object.entries(change)) if (v) p.set(k, v); else p.delete(k);
     router.replace(`/${resource}?${p}`, { scroll: false });
   }, [query, resource, router]);
+  // The address bar can change by itself, such as from the menu. The box then follows it, not the other way round.
+  const q = params.get('q') ?? '';
+  const sent = useRef(q);
+  useEffect(() => { if (q !== sent.current) { sent.current = q; setText(q); } }, [q]);
   useEffect(() => {
-    if (text === (params.get('q') ?? '')) return;
-    const t = setTimeout(() => go({ q: text }), 250);
+    if (text === sent.current) return;
+    const t = setTimeout(() => { sent.current = text; go({ q: text }); }, 250);
     return () => clearTimeout(t);
-  }, [text, go, params]);
+  }, [text, go]);
 
   const { start, dialog, note } = useTasks(meta, () => { setPicked([]); load(); loadMeta(); });
   if (problem && !list) return <Notice error>{problem}</Notice>;

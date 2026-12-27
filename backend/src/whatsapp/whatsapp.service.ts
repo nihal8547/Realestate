@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { answer } from '../agent/agent.js';
+import { answer, tellOffice } from '../agent/agent.js';
 import { invoicePdf, receiptPdf } from '../documents/pdf.js';
 import { one, pool, type Row } from '../db/db.js';
 
@@ -7,6 +7,7 @@ import { one, pool, type Row } from '../db/db.js';
 export interface Outgoing { id: number; path: string; body: Record<string, unknown> }
 
 const MAX_ATTEMPTS = 4;
+const HOURLY_ANSWERS = Number(process.env.ASSISTANT_HOURLY_LIMIT) || 300;
 const RANK = ['Sending', 'Sent', 'Delivered', 'Read'];
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
@@ -107,6 +108,12 @@ export class WhatsappService {
     if (d.messageTimestamp && Date.now() / 1000 - Number(d.messageTimestamp) > 1800) return [];
     const recent = await one(pool, "SELECT count(*)::int AS n FROM inbound_messages WHERE company_id = $1 AND phone = $2 AND created_at > now() - interval '1 hour'", [companyId, phone]);
     if (recent!.n > 30) return [];
+    // Every answer costs money, so a flood from many numbers stops here and the office takes over.
+    const hour = await one(pool, "SELECT count(*)::int AS n, to_char(now(), 'YYYYMMDDHH24') AS hour FROM inbound_messages WHERE company_id = $1 AND created_at > now() - interval '1 hour'", [companyId]);
+    if (hour!.n > HOURLY_ANSWERS) {
+      await tellOffice(companyId, `More than ${HOURLY_ANSWERS} WhatsApp messages came in one hour. The assistant has paused and new messages wait in WhatsApp received.`, undefined, `assistant-paused:${hour!.hour}`);
+      return [];
+    }
 
     return this.inOrder(`${companyId}:${phone}`, async () => {
       const reply = !text && !image

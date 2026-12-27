@@ -69,6 +69,7 @@ export async function voidInvoice(db: Queryable, ctx: Ctx, id: number) {
 
 /** What can still be paid on an invoice, counting payments that wait for approval. */
 export async function checkPayable(db: Queryable, ctx: Ctx, invoiceId: number, amount: number, exceptPayment = 0) {
+  if (!(amount > 0)) throw new BadRequestException('The amount must be more than zero.');
   const i = await lock(db, 'invoices', invoiceId, ctx.companyId);
   if (!i || i.state !== 'Approved') throw new BadRequestException('A payment can only be recorded on an approved invoice.');
   const p = await one(db, "SELECT coalesce(sum(amount), 0) AS sum FROM payments WHERE invoice_id = $1 AND id <> $2 AND state <> 'Void' AND deleted_at IS NULL", [invoiceId, exceptPayment]);

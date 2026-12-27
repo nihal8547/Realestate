@@ -42,12 +42,37 @@ docker compose exec -e COMPANY_NAME="My Company" -e ADMIN_NAME="Your name" \
 
 The site is at http://localhost:3000. Then follow [n8n/README.md](n8n/README.md) to turn on WhatsApp.
 
-**Before real use**
+The site is open only on the server itself until you do the next step.
 
-- Put the site behind a reverse proxy with https, such as Caddy or Nginx, that forwards to `127.0.0.1:3000`. Then set `COOKIE_SECURE=true` and run `docker compose up -d`.
-- Do not open ports 5678 (n8n) and 8080 (Evolution API) to the internet. From your own computer, use a tunnel: `ssh -L 5678:127.0.0.1:5678 -L 8080:127.0.0.1:8080 user@server`.
+## Open it to the internet
+
+1. Point your domain to the server and open ports 80 and 443. Keep every other port closed except SSH.
+2. In `.env`, remove the `#` from `COMPOSE_PROFILES=https`, `DOMAIN` and `COOKIE_SECURE=true`, and fill in the domain.
+3. Run `docker compose up -d`. Caddy gets the https certificate by itself.
+4. Put the domain behind [Cloudflare](https://www.cloudflare.com) with the proxy on and SSL mode "Full (strict)". The limits below stop floods from a few addresses. An attack from thousands of machines fills the server's line before any code runs, and only a network like Cloudflare can absorb that. Once it works, let ports 80 and 443 accept only [Cloudflare's addresses](https://www.cloudflare.com/ips/), so nobody can go around it.
+
+If you use your own Nginx instead of Caddy, set `proxy_set_header X-Forwarded-For $remote_addr;`. Without it, a visitor can pretend to be another address.
+
+n8n (5678) and Evolution API (8080) must stay closed to the internet. From your own computer, use a tunnel: `ssh -L 5678:127.0.0.1:5678 -L 8080:127.0.0.1:8080 user@server`.
+
+**Also**
+
 - Back up the database every day and keep a copy elsewhere: `docker compose exec -T db pg_dumpall -U erp | gzip > backup.sql.gz`
 - Keep a safe copy of `.env`. Without `N8N_ENCRYPTION_KEY`, n8n cannot read its saved keys.
+
+## Security
+
+| Risk | What stops it |
+| --- | --- |
+| Password guessing | 8 tries for one person from one address, 40 from one address, 100 for one email, in 15 minutes |
+| Floods | 300 calls a minute for each user, 1,200 for each address. Slow queries stop after 15 seconds. Bodies are limited to 200 KB |
+| Seeing another company's data | The company comes from the session on the server, in every query |
+| Seeing too much | Each role opens only its own pages, and a list sends only the fields it shows or edits |
+| Another site acting for a signed-in user | SameSite cookie, and the browser's `Sec-Fetch-Site` header is checked |
+| A WhatsApp flood running up the Claude bill | 30 answers an hour for one number, 300 messages an hour for the company (`ASSISTANT_HOURLY_LIMIT`) |
+| A problem in n8n or Evolution API | They use their own database users, which cannot open the ERP's data |
+
+The call limits are counted in the memory of one backend process. If you run several, move them to a shared store.
 
 ## Demo data
 

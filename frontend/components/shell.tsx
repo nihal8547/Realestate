@@ -1,5 +1,5 @@
 'use client';
-import Link from 'next/link';
+import Link from '@/components/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
 import { api, type Me, type Row } from '@/lib/api';
@@ -23,8 +23,9 @@ function Search() {
   const [found, setFound] = useState<Row[] | null>(null);
   useEffect(() => {
     if (q.trim().length < 2) return setFound(null);
-    const t = setTimeout(() => api<Row[]>(`search?q=${encodeURIComponent(q)}`).then(setFound).catch(() => setFound([])), 220);
-    return () => clearTimeout(t);
+    let live = true; // an answer to older text must not replace a newer one
+    const t = setTimeout(() => api<Row[]>(`search?q=${encodeURIComponent(q)}`).then((r) => live && setFound(r)).catch(() => live && setFound([])), 220);
+    return () => { live = false; clearTimeout(t); };
   }, [q]);
   return (
     <div className="search" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFound(null); }}>

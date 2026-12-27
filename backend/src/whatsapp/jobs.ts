@@ -24,7 +24,7 @@ export const JOBS: Record<string, (c: Row) => Promise<number>> = {
 
   'rent-reminders': async (c) => {
     const open = (await pool.query(`SELECT i.id, i.no, i.due_date, i.balance, i.unit, t.id AS tenant_id, t.name, t.phone, $2::date - i.due_date AS late,
-        (SELECT max(o.created_at) FROM outbox o WHERE o.dedupe_key LIKE 'rent:' || i.id || ':late:%') > now() - interval '6 days 12 hours' AS told
+        (SELECT max(o.created_at) FROM outbox o WHERE o.company_id = i.company_id AND o.ref = i.no AND o.type = 'Rent overdue') > now() - interval '6 days 12 hours' AS told
       FROM v_invoices i JOIN tenants t ON t.id = i.tenant_id WHERE i.company_id = $1 AND i.deleted_at IS NULL AND i.balance > 0 AND i.due_date <= $2::date + 3`, [c.id, c.today])).rows;
     let n = 0;
     for (const i of open) {
