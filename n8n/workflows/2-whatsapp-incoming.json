@@ -1,0 +1,284 @@
+{
+  "id": "erpWhatsappIn001",
+  "name": "ERP: answer WhatsApp messages",
+  "nodes": [
+    {
+      "id": "hook",
+      "name": "WhatsApp event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "erp-whatsapp",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "erp-whatsapp",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "erpWebhookSecret",
+          "name": "ERP webhook secret"
+        }
+      }
+    },
+    {
+      "id": "config",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"backendUrl\": \"http://backend:4000\",\n  \"evolutionUrl\": \"http://evolution:8080\"\n}",
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "backend",
+      "name": "Backend reads and answers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.backendUrl }}/automation/whatsapp/webhook",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 180000
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $('WhatsApp event').first().json.body }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "erpBackendKey001",
+          "name": "ERP backend key"
+        }
+      }
+    },
+    {
+      "id": "split",
+      "name": "One message each",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "fieldToSplitOut": "messages",
+        "options": {}
+      }
+    },
+    {
+      "id": "loop",
+      "name": "One at a time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "options": {}
+      }
+    },
+    {
+      "id": "send",
+      "name": "Send on WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.evolutionUrl }}/{{ $json.path }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.body }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "evolutionApiKey1",
+          "name": "Evolution API key"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "report",
+      "name": "Report the result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.backendUrl }}/automation/outbox/{{ $('One at a time').item.json.id }}/result",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { statusCode: $json.statusCode, body: $json.body, error: $json.error?.message ?? $json.error } }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "erpBackendKey001",
+          "name": "ERP backend key"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "pause",
+      "name": "Short pause",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        100
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 2,
+        "unit": "seconds"
+      },
+      "webhookId": "erp-short-pause"
+    }
+  ],
+  "connections": {
+    "WhatsApp event": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Backend reads and answers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Backend reads and answers": {
+      "main": [
+        [
+          {
+            "node": "One message each",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One message each": {
+      "main": [
+        [
+          {
+            "node": "One at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One at a time": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Send on WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send on WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Report the result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report the result": {
+      "main": [
+        [
+          {
+            "node": "Short pause",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Short pause": {
+      "main": [
+        [
+          {
+            "node": "One at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Qatar",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  },
+  "active": false
+}
